@@ -25,6 +25,7 @@ export function streamChat(options: StreamChatOptions) {
     },
     body: JSON.stringify(snakecaseKeys(options.body as unknown as Record<string, unknown>, { deep: true })),
     signal: options.signal,
+    openWhenHidden: true,
     async onopen(response) {
       const contentType = response.headers.get('content-type');
       if (contentType && !contentType.includes('text/event-stream')) {
