@@ -411,7 +411,8 @@
 }
 
 .message.assistant {
-  align-self: flex-start;
+  // 撑满内容宽度，否则内部表格按自然宽度排版，右边缘和用户气泡对不齐
+  align-self: stretch;
 }
 
 .message-content {
@@ -428,6 +429,8 @@
 
 .message.assistant .message-content {
   padding: 0px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .message-end {
@@ -465,6 +468,8 @@
 }
 
 .handle-list {
+  width: 100%;
+  box-sizing: border-box;
   background: #f5f5f5;
   border-radius: 6px;
 
@@ -477,6 +482,12 @@
       opacity: 0;
       transform: translateY(-4px);
       pointer-events: none;
+    }
+
+    // 展开时标题与列表之间不留空隙，标题底部不留圆角
+    .handle-collapse {
+      margin-bottom: 0;
+      border-radius: 6px 6px 0 0;
     }
   }
 
