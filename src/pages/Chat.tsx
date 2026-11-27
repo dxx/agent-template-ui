@@ -107,7 +107,6 @@ export default function Chat() {
   const [activeChatId, setActiveChatId] = useState<string>('');
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [input, setInput] = useState('');
-  const [isMessageAreaScrollable, setIsMessageAreaScrollable] = useState(false);
   const [isMessageAreaAtBottom, setIsMessageAreaAtBottom] = useState(true);
   const [userMenuVisible, setUserMenuVisible] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -136,7 +135,6 @@ export default function Chat() {
 
     const bottomThreshold = 150;
     const distanceToBottom = messageArea.scrollHeight - messageArea.scrollTop - messageArea.clientHeight;
-    setIsMessageAreaScrollable(messageArea.scrollHeight > messageArea.clientHeight);
     setIsMessageAreaAtBottom(distanceToBottom <= bottomThreshold);
   }, []);
 
@@ -548,7 +546,7 @@ export default function Chat() {
           </div>
         </div>
         {/* 消息区域 */}
-        <div ref={messageAreaRef} className={`chat-message-area ${isMessageAreaScrollable ? 'is-scrollable' : ''}`}>
+        <div ref={messageAreaRef} className="chat-message-area">
           <div className="chat-messages">
             {messages.length === 0 ? (
               <div className="welcome-screen">
