@@ -503,6 +503,7 @@
     }
 
     .handle-items {
+      grid-template-rows: 0fr;
       opacity: 0;
       transform: translateY(-4px);
       pointer-events: none;
@@ -545,12 +546,19 @@
     margin-bottom: 4px;
   }
 
+  // 展开时高度由内容决定，新增条目直接撑开容器；只有展开/收起时才动画
   .handle-items {
-    display: block;
+    display: grid;
+    grid-template-rows: 1fr;
     overflow: hidden;
     opacity: 1;
     transform: translateY(0);
-    transition: height 0.24s ease, opacity 0.18s ease, transform 0.24s ease;
+    transition: grid-template-rows 0.24s ease, opacity 0.18s ease, transform 0.24s ease;
+  }
+
+  .handle-items-inner {
+    min-height: 0;
+    overflow: hidden;
   }
 
   .handle-item {

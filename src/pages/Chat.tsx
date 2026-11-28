@@ -8,7 +8,7 @@ import reactIcon from '../assets/react.svg';
 import { createChat, getAllChats, deleteChat } from '../api/message';
 import { streamChat } from '../api/chat';
 import { useMessage } from '../components/Message';
-import { convertInputMediaUrlsToMsgTags, convertMsgMediaUrlsToMarkdown, parseInputContent } from '../utils/chat-content';
+import { convertInputMediaUrlsToMsgTags, convertMsgMediaUrlsToMarkdown, parseInputContent, resolveMediaTypes, VIDEO_EXTENSIONS } from '../utils/chat-content';
 import type { MessageResponse } from '../types/message';
 import type { Approve, Decision, ChatRequest } from '../types/chat';
 
@@ -29,25 +29,19 @@ interface UIMessage {
 interface ChatItem {
   chatId: string;
   title: string;
+  // 第一条消息的时间，用于列表排序
+  created: number;
   messages: UIMessage[];
 }
 
 function HandleList({ items, autoCollapse = false }: { items: HandleItem[]; autoCollapse?: boolean }) {
   const [isExpanded, setIsExpanded] = useState(!autoCollapse);
-  const [itemsHeight, setItemsHeight] = useState(0);
-  const itemsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (autoCollapse) {
       setIsExpanded(false);
     }
   }, [autoCollapse]);
-
-  useEffect(() => {
-    const el = itemsRef.current;
-    if (!el) return;
-    setItemsHeight(isExpanded ? el.scrollHeight : 0);
-  }, [items, isExpanded]);
 
   if (items.length === 0) return null;
 
@@ -57,13 +51,15 @@ function HandleList({ items, autoCollapse = false }: { items: HandleItem[]; auto
         <span className="handle-arrow">▼</span>
         <span>收起</span>
       </div>
-      <div ref={itemsRef} className="handle-items" style={{ height: itemsHeight }}>
-        {items.map((item, idx) => (
-          <div key={idx} className={`handle-item ${item.type}`}>
-            <span className="handle-icon">{item.type === 'process' ? '🔧' : '❌'}</span>
-            <span className="handle-content">{item.content}</span>
-          </div>
-        ))}
+      <div className="handle-items">
+        <div className="handle-items-inner">
+          {items.map((item, idx) => (
+            <div key={idx} className={`handle-item ${item.type}`}>
+              <span className="handle-icon">{item.type === 'process' ? '🔧' : '❌'}</span>
+              <span className="handle-content">{item.content}</span>
+            </div>
+          ))}
+        </div>
       </div>
       <div className="handle-summary" onClick={() => setIsExpanded(true)}>
         <span className="handle-arrow">▶</span>
@@ -84,18 +80,19 @@ function generateTitle(messages: UIMessage[]): string {
 
 // 将 API 响应转换为本地 ChatItem 格式
 function convertResponseToChatItem(response: MessageResponse): ChatItem {
-  const messages: UIMessage[] = response.messages
-    .filter(msg => msg.content && !/^[\s\n]+$/.test(msg.content))
-    .map(msg => ({
-      id: msg.messageId,
-      // 历史消息里媒体以自定义标签保存，进入 UI 前先转成 Markdown 可渲染格式。
-      text: convertMsgMediaUrlsToMarkdown(msg.content.trim()),
-      isUser: msg.messageType === 'user',
-      handleList: [],
-    }));
+  const validMessages = response.messages.filter(msg => msg.content && !/^[\s\n]+$/.test(msg.content));
+  const messages: UIMessage[] = validMessages.map(msg => ({
+    id: msg.messageId,
+    // 历史消息里媒体以自定义标签保存，进入 UI 前先转成 Markdown 可渲染格式。
+    text: convertMsgMediaUrlsToMarkdown(msg.content.trim()),
+    isUser: msg.messageType === 'user',
+    handleList: [],
+  }));
   return {
     chatId: response.chatId,
     title: generateTitle(messages),
+    // 取第一条消息的时间
+    created: validMessages[0]?.created ?? 0,
     messages,
   };
 }
@@ -121,11 +118,22 @@ export default function Chat() {
 
   const activeChat = chatList.find(chat => chat.chatId === activeChatId);
   const messages = activeChat?.messages || [];
+  // 对话列表按第一条消息时间倒序排列
+  const sortedChatList = useMemo(() => [...chatList].sort((a, b) => b.created - a.created), [chatList]);
 
   // 消息、审批状态变化后滚动到底部；媒体加载完成后也会复用这个函数补滚动。
-  const scrollToBottom = useCallback(() => {
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const messageArea = messageAreaRef.current;
+    if (!messageArea) return;
     requestAnimationFrame(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      const contentHeight = messageArea.scrollHeight;
+      messageArea.scrollTo({ top: contentHeight, behavior });
+      // 平滑滚动是异步的，期间内容可能继续变高（流式文本、媒体加载），结束后高度有变化再补滚一次
+      setTimeout(() => {
+        if (messageArea.scrollHeight !== contentHeight) {
+          messageArea.scrollTo({ top: messageArea.scrollHeight, behavior });
+        }
+      }, 300);
     });
   }, []);
 
@@ -330,6 +338,7 @@ export default function Chat() {
         const newChat: ChatItem = {
           chatId: targetChatId,
           title: '新对话',
+          created: Date.now(),
           messages: [],
         };
         setChatList(prev => [newChat, ...prev]);
@@ -357,8 +366,21 @@ export default function Chat() {
       return { ...chat, messages: updatedMessages, title };
     }));
 
+    // 无后缀的媒体链接用 HEAD 探测 Content-Type 兜底，识别到后再补全本地消息的媒体展示
+    const mediaTypes = await resolveMediaTypes(text);
+    if (mediaTypes.size > 0) {
+      const taggedText = convertMsgMediaUrlsToMarkdown(convertInputMediaUrlsToMsgTags(text, mediaTypes));
+      setChatList(prev => prev.map(chat => {
+        if (chat.chatId !== targetChatId) return chat;
+        return {
+          ...chat,
+          messages: chat.messages.map(m => m.id === newMessage.id ? { ...m, text: taggedText } : m),
+        };
+      }));
+    }
+
     // 发起流式请求：纯文本保持 string，包含图片/视频链接时转为多模态 content 数组。
-    startStream(targetChatId, { msgType: 'normal', content: parseInputContent(text) });
+    startStream(targetChatId, { msgType: 'normal', content: parseInputContent(text, mediaTypes) });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -383,6 +405,7 @@ export default function Chat() {
       const newChat: ChatItem = {
         chatId,
         title: '新对话',
+        created: Date.now(),
         messages: [],
       };
       setChatList(prev => [newChat, ...prev]);
@@ -428,22 +451,22 @@ export default function Chat() {
           alt={alt || '图片'}
           loading="lazy"
           className="markdown-image"
-          onLoad={scrollToBottom}
+          onLoad={() => scrollToBottom()}
         />
       );
     },
     // 视频由 Markdown 链接转换而来，只对用户消息启用自定义渲染。
     a({ href, children }: { href?: string; children?: React.ReactNode }) {
       const pathname = href ? new URL(href, window.location.href).pathname.toLowerCase() : '';
-      if (['.mp4', '.webm', '.ogg', '.mov', '.m4v'].some(ext => pathname.endsWith(ext))) {
+      if (Array.from(VIDEO_EXTENSIONS).some(ext => pathname.endsWith(ext))) {
         return (
           <video
             src={href}
             controls
             preload="metadata"
             className="markdown-video"
-            onLoadedMetadata={scrollToBottom}
-            onLoadedData={scrollToBottom}
+            onLoadedMetadata={() => scrollToBottom()}
+            onLoadedData={() => scrollToBottom()}
           />
         );
       }
@@ -477,10 +500,10 @@ export default function Chat() {
             <span className="chat-list-title">最近对话</span>
           </div>
           <div className="chat-list">
-            {chatList.length === 0 ? (
+            {sortedChatList.length === 0 ? (
               <div className="chat-empty">{isLoadingHistory ? '正在加载...' : '暂无对话'}</div>
             ) : (
-              chatList.map(chat => (
+              sortedChatList.map(chat => (
                 <div
                   key={chat.chatId}
                   className={`chat-item ${chat.chatId === activeChatId ? 'active' : ''}`}
@@ -621,7 +644,7 @@ export default function Chat() {
           </div>
         </div>
         {!isMessageAreaAtBottom && (
-          <button type="button" className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="滚动到底部">
+          <button type="button" className="scroll-bottom-btn" onClick={() => scrollToBottom('smooth')} aria-label="滚动到底部">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 4v16" />
               <path d="M5 13l7 7 7-7" />
