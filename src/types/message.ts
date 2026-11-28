@@ -7,5 +7,11 @@ export interface Message {
 
 export interface MessageResponse {
   chatId: string;
+  // 会话标题，尚未生成时为空
+  title?: string | null;
   messages: Message[];
+}
+
+export interface GenerateTitleResponse {
+  title: string;
 }

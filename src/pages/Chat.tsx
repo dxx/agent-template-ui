@@ -5,10 +5,16 @@ import remarkGfm from 'remark-gfm';
 import './Chat.scss';
 import './Markdown.scss';
 import reactIcon from '../assets/react.svg';
-import { createChat, getAllChats, deleteChat } from '../api/message';
+import { createChat, getAllChats, deleteChat, generateChatTitle } from '../api/message';
 import { streamChat } from '../api/chat';
 import { useMessage } from '../components/Message';
-import { convertInputMediaUrlsToMsgTags, convertMsgMediaUrlsToMarkdown, parseInputContent, resolveMediaTypes, VIDEO_EXTENSIONS } from '../utils/chat-content';
+import {
+  convertInputMediaUrlsToMsgTags,
+  convertMsgMediaUrlsToMarkdown,
+  parseInputContent,
+  resolveMediaTypes,
+  VIDEO_EXTENSIONS
+} from '../utils/chat-content';
 import type { MessageResponse } from '../types/message';
 import type { Approve, Decision, ChatRequest } from '../types/chat';
 
@@ -69,11 +75,14 @@ function HandleList({ items, autoCollapse = false }: { items: HandleItem[]; auto
   );
 }
 
+// 新对话的占位标题
+const NEW_CHAT_TITLE = '新对话';
+
 // 根据首条用户消息生成对话标题
 function generateTitle(messages: UIMessage[]): string {
-  if (messages.length === 0) return '新对话';
+  if (messages.length === 0) return NEW_CHAT_TITLE;
   const firstUserMsg = messages.find(m => m.isUser);
-  if (!firstUserMsg) return '新对话';
+  if (!firstUserMsg) return NEW_CHAT_TITLE;
   const content = firstUserMsg.text;
   return content.length > 50 ? content.slice(0, 50) : content;
 }
@@ -90,7 +99,8 @@ function convertResponseToChatItem(response: MessageResponse): ChatItem {
   }));
   return {
     chatId: response.chatId,
-    title: generateTitle(messages),
+    // 标题优先取接口返回的，取不到再按首条用户消息截取
+    title: response.title || generateTitle(messages),
     // 取第一条消息的时间
     created: validMessages[0]?.created ?? 0,
     messages,
@@ -191,7 +201,8 @@ export default function Chat() {
       setIsLoadingHistory(true);
       getAllChats()
         .then((data) => {
-          const items = (data || []).map(convertResponseToChatItem);
+          // 按第一条消息时间倒序，默认选中最新的对话
+          const items = (data || []).map(convertResponseToChatItem).sort((a, b) => b.created - a.created);
           setChatList(items);
           if (items.length > 0) {
             setActiveChatId(items[0].chatId);
@@ -330,6 +341,9 @@ export default function Chat() {
     setInput('');
 
     let targetChatId = activeChatId;
+    // 新对话还没有标题，首条消息发出后由后端异步生成
+    const currentTitle = chatList.find(chat => chat.chatId === targetChatId)?.title;
+    const needGenerateTitle = !currentTitle || currentTitle === NEW_CHAT_TITLE;
 
     // 没有选中对话时，先创建新对话
     if (!targetChatId) {
@@ -337,7 +351,7 @@ export default function Chat() {
         targetChatId = await createChat();
         const newChat: ChatItem = {
           chatId: targetChatId,
-          title: '新对话',
+          title: NEW_CHAT_TITLE,
           created: Date.now(),
           messages: [],
         };
@@ -362,9 +376,21 @@ export default function Chat() {
       if (chat.chatId !== targetChatId) return chat;
       const updatedMessages = [...chat.messages, newMessage];
       // 首次消息时更新对话标题
-      const title = chat.title === '新对话' ? generateTitle(updatedMessages) : chat.title;
+      const title = chat.title === NEW_CHAT_TITLE ? generateTitle(updatedMessages) : chat.title;
       return { ...chat, messages: updatedMessages, title };
     }));
+
+    // 异步生成标题，生成完成后覆盖本地截取的标题
+    if (needGenerateTitle) {
+      generateChatTitle(text, targetChatId)
+        .then((title) => {
+          if (!title) return;
+          setChatList(prev => prev.map(chat => chat.chatId === targetChatId ? { ...chat, title } : chat));
+        })
+        .catch(() => {
+          // 标题生成失败时保留本地截取的标题
+        });
+    }
 
     // 无后缀的媒体链接用 HEAD 探测 Content-Type 兜底，识别到后再补全本地消息的媒体展示
     const mediaTypes = await resolveMediaTypes(text);
