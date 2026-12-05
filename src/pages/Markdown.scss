@@ -1,4 +1,8 @@
 .markdown-body {
+  // 长链接、长串、表格内容允许在任意位置断行，避免撑破容器
+  overflow-wrap: anywhere;
+  word-break: break-word;
+
   p {
     margin: 0 0 8px;
 
@@ -52,6 +56,8 @@
   a {
     color: #3080f9;
     text-decoration: none;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 
     &:hover {
       text-decoration: underline;
@@ -83,6 +89,7 @@
 
   table {
     width: 100%;
+    max-width: 100%;
     border-collapse: collapse;
     margin: 8px 0;
     font-size: 13px;
@@ -91,6 +98,8 @@
       border: 1px solid #ddd;
       padding: 6px 10px;
       text-align: left;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     th {

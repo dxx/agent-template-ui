@@ -421,6 +421,9 @@
   font-size: 14px;
   line-height: 1.5;
   color: #08060d;
+  // 长串/长链接无空格时允许断行，避免撑破气泡（anywhere 同时收缩 flex item 的 min-content 宽度）
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .message.user .message-content {
