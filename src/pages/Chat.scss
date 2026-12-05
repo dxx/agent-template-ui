@@ -797,26 +797,19 @@
   border-radius: 12px;
   padding: 16px;
 
-  .approve-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: #d46b08;
-    margin-bottom: 12px;
-  }
-
   .approve-item {
     margin-bottom: 8px;
 
     .approve-name {
       font-size: 13px;
       font-weight: 500;
-      color: #333;
+      color: #888;
+      margin-bottom: 10px;
     }
 
     .approve-desc {
       font-size: 13px;
       color: #555;
-      margin-top: 2px;
     }
   }
 

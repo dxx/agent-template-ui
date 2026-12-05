@@ -644,10 +644,9 @@ export default function Chat() {
                 {pendingApprove && (
                   <div className='message-content approve-message'>
                     <div className="approve-card">
-                      <div className="approve-title">需要审批</div>
                       {pendingApprove.items.map((item, idx) => (
                         <div key={idx} className="approve-item">
-                          <div className="approve-name">{item.name}</div>
+                          <div className="approve-name">动作: {item.name}</div>
                           <div className="approve-desc markdown-body">
                             <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.description}</ReactMarkdown>
                           </div>
