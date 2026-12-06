@@ -2,6 +2,7 @@
 node_modules/
 .pnp
 .pnp.js
+# 项目已改用 pnpm，忽略 npm 生成的 lockfile
 package-lock.json
 
 # Build
