@@ -31,18 +31,19 @@ Agent Template UI 是一个用于调试和演示 [agent-template](https://github
 ### 环境要求
 
 - Node.js 版本建议与当前 Vite/React 依赖兼容。
+- pnpm 11（`corepack enable` 后可通过 `packageManager` 字段自动使用对应版本）。
 - 后端服务请参考 [agent-template](https://github.com/dxx/agent-template)。
 
 ### 安装依赖
 
 ```bash
-npm install
+pnpm install
 ```
 
 ### 本地开发
 
 ```bash
-npm run dev
+pnpm run dev
 ```
 
 开发模式使用 `.env.dev`，默认接口地址为：
@@ -60,7 +61,7 @@ APP_API_BASE_URL=http://localhost:8000
 ### 生产构建
 
 ```bash
-npm run build
+pnpm run build
 ```
 
 生产模式使用 `.env.prod`，默认示例配置为：
@@ -73,10 +74,10 @@ APP_API_BASE_URL=http://your-api-domain.com
 
 | 命令 | 说明 |
 | --- | --- |
-| `npm run dev` | 启动开发服务，使用 `dev` 模式 |
-| `npm run build` | TypeScript 编译并构建生产产物 |
-| `npm run lint` | 运行 ESLint 检查 |
-| `npm run preview` | 本地预览构建结果 |
+| `pnpm run dev` | 启动开发服务，使用 `dev` 模式 |
+| `pnpm run build` | TypeScript 编译并构建生产产物 |
+| `pnpm run lint` | 运行 ESLint 检查 |
+| `pnpm run preview` | 本地预览构建结果 |
 
 ## 环境变量
 
