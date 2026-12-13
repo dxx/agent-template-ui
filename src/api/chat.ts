@@ -1,11 +1,15 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import camelcaseKeys from 'camelcase-keys';
 import snakecaseKeys from 'snakecase-keys';
-import type { ChatRequest, ChatResponse } from '../types/chat';
+import type { AgentTask, ChatRequest, ChatResponse } from '../types/chat';
 
 export interface StreamChatOptions {
   chatId: string;
-  body: ChatRequest;
+  // 流式对话接口路径，不同模式对应不同接口
+  endpoint: string;
+  body: ChatRequest & { agents?: AgentTask[] | null };
+  // 附加请求头，权限模式用 user-role 传递角色
+  headers?: Record<string, string>;
   onMessage: (data: ChatResponse) => void;
   onError?: (err: Error) => void;
   onClose?: () => void;
@@ -16,12 +20,13 @@ export function streamChat(options: StreamChatOptions) {
   const token = localStorage.getItem('user_token') || '';
   const baseURL = import.meta.env.APP_API_BASE_URL || '';
 
-  return fetchEventSource(`${baseURL}/chat/stream`, {
+  return fetchEventSource(`${baseURL}${options.endpoint}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'user-token': token,
       'chat-id': options.chatId,
+      ...(options.headers || {}),
     },
     body: JSON.stringify(snakecaseKeys(options.body as unknown as Record<string, unknown>, { deep: true })),
     signal: options.signal,

@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Chat from './pages/Chat';
+import ModeSelect from './pages/ModeSelect';
 import AuthGuard from './components/AuthGuard';
 import { MessageProvider } from './components/Message';
 import ProgressBar from './components/ProgressBar';
@@ -15,6 +16,14 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route
+            path="/mode"
+            element={
+              <AuthGuard>
+                <ModeSelect />
+              </AuthGuard>
+            }
+          />
+          <Route
             path="/chat"
             element={
               <AuthGuard>
@@ -22,7 +31,7 @@ function App() {
               </AuthGuard>
             }
           />
-          <Route path="/" element={<Navigate to="/chat" replace />} />
+          <Route path="/" element={<Navigate to="/mode" replace />} />
         </Routes>
       </BrowserRouter>
     </MessageProvider>

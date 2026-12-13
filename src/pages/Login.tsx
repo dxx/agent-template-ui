@@ -24,7 +24,7 @@ export default function Login() {
     e.preventDefault();
     if (validate()) {
       localStorage.setItem('user_token', phone);
-      navigate('/chat');
+      navigate('/mode');
     }
   };
 

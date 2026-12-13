@@ -48,6 +48,33 @@ export interface ChatRequest {
   decision?: Decision | null;
 }
 
+// 指定调用的代理及任务内容，指定后后端跳过路由模型的路由判断
+export interface AgentTask {
+  name: string;
+  query: string;
+}
+
+// 后端可路由的代理列表
+export interface RouterAgent {
+  name: string;
+  description: string;
+}
+
+export type AgentModeId = 'subagent' | 'router' | 'subagent_permission' | 'router_permission';
+
+export interface AgentMode {
+  id: AgentModeId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  // 流式对话接口路径
+  endpoint: string;
+  // 是否支持手动指定代理任务（仅路由模式）
+  supportsAgentTasks: boolean;
+  // 是否带工具权限
+  withPermission: boolean;
+}
+
 export interface ChatResponse {
   msgId: string;
   msgType: ResponseMsgType;

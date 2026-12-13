@@ -5,6 +5,7 @@ const DEFAULT_TITLE = 'Agent Template UI';
 
 const routeTitles = [
   { path: '/login', title: '登录' },
+  { path: '/mode', title: '选择模式' },
   { path: '/chat', title: '对话' },
 ];
 

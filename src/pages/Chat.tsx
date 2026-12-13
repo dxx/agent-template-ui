@@ -7,7 +7,11 @@ import './Markdown.scss';
 import reactIcon from '../assets/react.svg';
 import { createChat, getAllChats, deleteChat, generateChatTitle } from '../api/message';
 import { streamChat } from '../api/chat';
+import { getRouterAgents } from '../api/router';
 import { useMessage } from '../components/Message';
+import ModeBar from '../components/chat/ModeBar';
+import AgentTaskPanel from '../components/chat/AgentTaskPanel';
+import { AGENT_MODE_STORAGE_KEY, getAgentMode, getStoredRoles, resolveAgentNames, storeRoles } from '../constants/agent-modes';
 import {
   convertInputMediaUrlsToMsgTags,
   convertMsgMediaUrlsToMarkdown,
@@ -16,7 +20,7 @@ import {
   VIDEO_EXTENSIONS
 } from '../utils/chat-content';
 import type { MessageResponse } from '../types/message';
-import type { Approve, Decision, ChatRequest } from '../types/chat';
+import type { AgentMode, AgentTask, Approve, ChatRequest, Decision, RouterAgent } from '../types/chat';
 
 interface HandleItem {
   type: 'process' | 'error';
@@ -40,14 +44,17 @@ interface ChatItem {
   messages: UIMessage[];
 }
 
-function HandleList({ items, autoCollapse = false }: { items: HandleItem[]; autoCollapse?: boolean }) {
-  const [isExpanded, setIsExpanded] = useState(!autoCollapse);
+function HandleList({ items, streaming = false }: { items: HandleItem[]; streaming?: boolean }) {
+  // 流式进行中默认展开，流结束自动收起；用户手动展开/收起后不再被自动切换覆盖
+  const [isExpanded, setIsExpanded] = useState(streaming);
+  const prevStreamingRef = useRef(streaming);
 
   useEffect(() => {
-    if (autoCollapse) {
-      setIsExpanded(false);
+    if (prevStreamingRef.current !== streaming) {
+      prevStreamingRef.current = streaming;
+      setIsExpanded(streaming);
     }
-  }, [autoCollapse]);
+  }, [streaming]);
 
   if (items.length === 0) return null;
 
@@ -119,17 +126,37 @@ export default function Chat() {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [pendingApprove, setPendingApprove] = useState<Approve | null>(null);
+  // 当前 Agent 模式，不同模式走不同的流式对话接口
+  const [mode, setMode] = useState<AgentMode>(() => getAgentMode(localStorage.getItem(AGENT_MODE_STORAGE_KEY)));
+  // 路由模式可选的代理列表
+  const [routerAgents, setRouterAgents] = useState<RouterAgent[]>([]);
+  // 手动指定的代理任务
+  const [agentTasks, setAgentTasks] = useState<AgentTask[]>([]);
+  const [agentPanelOpen, setAgentPanelOpen] = useState(false);
+  // 权限模式下的用户角色，多个角色权限取并集
+  const [roles, setRoles] = useState<string[]>(() => getStoredRoles());
+  const [inputAreaHeight, setInputAreaHeight] = useState(0);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const messageAreaRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const inputColumnRef = useRef<HTMLDivElement>(null);
   const abortCtrlRef = useRef<AbortController | null>(null);
   const currentReplyIdRef = useRef<string>('');
+  // 当前正在流式输出的消息 id，用于判断处理过程是否处于进行中
+  const [streamingReplyId, setStreamingReplyId] = useState<string>('');
 
   const activeChat = chatList.find(chat => chat.chatId === activeChatId);
   const messages = activeChat?.messages || [];
   // 对话列表按第一条消息时间倒序排列
   const sortedChatList = useMemo(() => [...chatList].sort((a, b) => b.created - a.created), [chatList]);
+
+  // 权限模式下只展示当前角色可调用的代理
+  const visibleRouterAgents = useMemo(() => {
+    if (!mode.withPermission) return routerAgents;
+    const allowed = resolveAgentNames(roles, 'router');
+    return routerAgents.filter(agent => allowed.has(agent.name));
+  }, [mode.withPermission, roles, routerAgents]);
 
   // 消息、审批状态变化后滚动到底部；媒体加载完成后也会复用这个函数补滚动。
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
@@ -196,6 +223,41 @@ export default function Chat() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // 模式选择页切换模式后同步当前模式（同一路由内组件不会重新挂载，靠事件通知）
+  useEffect(() => {
+    const handleModeChange = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      setMode(getAgentMode(detail));
+      // 切换模式后清空手动指定的代理任务
+      setAgentTasks([]);
+      setAgentPanelOpen(false);
+    };
+    window.addEventListener('agent-mode-change', handleModeChange);
+    return () => window.removeEventListener('agent-mode-change', handleModeChange);
+  }, []);
+
+  // 路由模式下展开代理面板时再拉取代理列表
+  useEffect(() => {
+    if (!mode.supportsAgentTasks || !agentPanelOpen || routerAgents.length > 0) return;
+    getRouterAgents()
+      .then(list => setRouterAgents(list))
+      .catch(err => {
+        const msg = err instanceof Error ? err.message : String(err);
+        showMessage('error', msg || '获取代理列表失败');
+      });
+  }, [mode.supportsAgentTasks, agentPanelOpen, routerAgents.length, showMessage]);
+
+  // 输入区高度变化时同步主区域底部留白，避免消息被输入区遮挡
+  useEffect(() => {
+    const el = inputColumnRef.current;
+    if (!el) return;
+    const update = () => setInputAreaHeight(el.offsetHeight);
+    update();
+    const resizeObserver = new ResizeObserver(update);
+    resizeObserver.observe(el);
+    return () => resizeObserver.disconnect();
+  }, []);
+
   useEffect(() => {
     const handleGetAllChats = async () => {
       setIsLoadingHistory(true);
@@ -230,17 +292,35 @@ export default function Chat() {
     if (body.msgType === 'normal') {
       const replyId = String(Date.now()) + '_reply';
       currentReplyIdRef.current = replyId;
+      setStreamingReplyId(replyId);
       setChatList(prev => prev.map(chat => {
         if (chat.chatId !== chatId) return chat;
         return { ...chat, messages: [...chat.messages, { id: replyId, text: '', isUser: false, handleList: [] }] };
       }));
+    } else {
+      // 审批决策等续流，过程内容仍追加到最后一条回复消息上
+      setStreamingReplyId(currentReplyIdRef.current);
     }
 
     abortCtrlRef.current = new AbortController();
 
+    // 路由模式下手动指定了代理任务时带上 agents，跳过后端路由模型的路由判断
+    const streamBody: ChatRequest & { agents?: AgentTask[] } = { ...body };
+    if (mode.supportsAgentTasks && agentTasks.length > 0) {
+      streamBody.agents = agentTasks.map(task => ({ name: task.name, query: task.query }));
+    }
+
+    // 权限模式下用 user-role 请求头传递角色，多个角色逗号分隔、权限取并集
+    const headers: Record<string, string> = {};
+    if (mode.withPermission && roles.length > 0) {
+      headers['user-role'] = roles.join(',');
+    }
+
     streamChat({
       chatId,
-      body,
+      endpoint: mode.endpoint,
+      body: streamBody,
+      headers,
       signal: abortCtrlRef.current.signal,
       // 处理流式返回的消息
       onMessage(data) {
@@ -562,7 +642,7 @@ export default function Chat() {
       </aside>
 
       {/* 主内容区 */}
-      <main className="chat-main">
+      <main className="chat-main" style={{ paddingBottom: inputAreaHeight + 44 }}>
         <div className="expand-sidebar" onClick={() => setSidebarVisible(!sidebarVisible)}>
           <svg viewBox="0 0 24 24" width="20" height="20" style={{ overflow: 'hidden', cursor: 'pointer' }}>
             <rect x="4" y="4" width="16" height="16" rx="3" ry="3" fill="none" stroke="currentColor" strokeWidth="1.5"/>
@@ -575,7 +655,16 @@ export default function Chat() {
           </svg>
         </div>
         <div className="main-header">
-          <div className="header-spacer"></div>
+          <div className="header-spacer">
+            <ModeBar
+              mode={mode}
+              roles={roles}
+              onRolesChange={nextRoles => {
+                setRoles(nextRoles);
+                storeRoles(nextRoles);
+              }}
+            />
+          </div>
           <div className="header-notice">内容由AI生成，可能不准确，请注意核实</div>
           <div className="user-info">
             <span
@@ -620,7 +709,7 @@ export default function Chat() {
                       ) : (
                         <>
                           {msg.handleList && msg.handleList.length > 0 && (
-                            <HandleList items={msg.handleList} autoCollapse={true} />
+                            <HandleList items={msg.handleList} streaming={msg.id === streamingReplyId && isLoading} />
                           )}
                           {msg.text ? (
                             <div className="markdown-content markdown-body">
@@ -678,31 +767,48 @@ export default function Chat() {
         )}
         {/* 输入区域 */}
         <div className="chat-input-area">
-          <div className="input-container">
-            <textarea
-              id="chat-input"
-              ref={textareaRef}
-              value={input}
-              onChange={handleInput}
-              onKeyDown={handleKeyDown}
-              placeholder="向智能体提问"
-              disabled={isLoading || !!pendingApprove}
-              className='chat-input'
-            />
-            <button className={`send-btn ${isLoading ? 'loading' : input.trim() ? 'active' : ''}`}
-              onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
-              onClick={isLoading ? handleCancel : handleSend}
-              disabled={!!pendingApprove && !isLoading}>
-              {isLoading ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
-              ) : (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M10.6254 20.3752V6.69549L5.47304 11.8478C4.93607 12.3848 4.0647 12.3848 3.52773 11.8478C2.99076 11.3109 2.99076 10.4395 3.52773 9.90252L11.0277 2.40252L11.1322 2.30877C11.6723 1.86801 12.4695 1.89901 12.973 2.40252L20.473 9.90252L20.5668 10.007C21.0075 10.5471 20.9766 11.3443 20.473 11.8478C19.9695 12.3513 19.1723 12.3823 18.6322 11.9416L18.5277 11.8478L13.3754 6.69549V20.3752C13.3754 21.1346 12.7598 21.7502 12.0004 21.7502C11.241 21.7502 10.6254 21.1346 10.6254 20.3752Z"></path>
-                </svg>
-              )}
-            </button>
+          <div className="input-column" ref={inputColumnRef}>
+            {mode.supportsAgentTasks && (
+              <div className="agent-task-area">
+                <button
+                  type="button"
+                  className="agent-task-toggle"
+                  onClick={() => setAgentPanelOpen(!agentPanelOpen)}
+                >
+                  {agentPanelOpen ? '收起代理任务' : '指定代理任务'}
+                  {agentTasks.length > 0 && <span className="agent-task-count">{agentTasks.length}</span>}
+                </button>
+                {agentPanelOpen && (
+                  <AgentTaskPanel agents={visibleRouterAgents} tasks={agentTasks} onTasksChange={setAgentTasks} />
+                )}
+              </div>
+            )}
+            <div className="input-container">
+              <textarea
+                id="chat-input"
+                ref={textareaRef}
+                value={input}
+                onChange={handleInput}
+                onKeyDown={handleKeyDown}
+                placeholder="向智能体提问"
+                disabled={isLoading || !!pendingApprove}
+                className='chat-input'
+              />
+              <button className={`send-btn ${isLoading ? 'loading' : input.trim() ? 'active' : ''}`}
+                onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onClick={isLoading ? handleCancel : handleSend}
+                disabled={!!pendingApprove && !isLoading}>
+                {isLoading ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M10.6254 20.3752V6.69549L5.47304 11.8478C4.93607 12.3848 4.0647 12.3848 3.52773 11.8478C2.99076 11.3109 2.99076 10.4395 3.52773 9.90252L11.0277 2.40252L11.1322 2.30877C11.6723 1.86801 12.4695 1.89901 12.973 2.40252L20.473 9.90252L20.5668 10.007C21.0075 10.5471 20.9766 11.3443 20.473 11.8478C19.9695 12.3513 19.1723 12.3823 18.6322 11.9416L18.5277 11.8478L13.3754 6.69549V20.3752C13.3754 21.1346 12.7598 21.7502 12.0004 21.7502C11.241 21.7502 10.6254 21.1346 10.6254 20.3752Z"></path>
+                  </svg>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       </main>

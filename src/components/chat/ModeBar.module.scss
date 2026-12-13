@@ -1,0 +1,37 @@
+.modeBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modeName {
+  font-size: 14px;
+  font-weight: 500;
+  color: #101010;
+  white-space: nowrap;
+}
+
+.permissionTag {
+  font-size: 11px;
+  color: #d4380d;
+  background: #fff2e8;
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.switchBtn {
+  font-size: 13px;
+  color: #666;
+  background: none;
+  border: 1px solid #e5e5e5;
+  border-radius: 6px;
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    color: #3080f9;
+    border-color: #b2d1ff;
+  }
+}
